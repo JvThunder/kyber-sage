@@ -65,6 +65,12 @@ python -u client.py
 jupyter notebook kyber_test.ipynb
 ```
 
+### Running the tests
+```bash
+python -m pytest test_kyber.py -v
+```
+The matrix-sampling tests are pure Python. The Kyber512 round-trip tests need SageMath and are skipped without it.
+
 ## Implementation Details
 
 ### Parameters
@@ -81,6 +87,8 @@ jupyter notebook kyber_test.ipynb
 
 - `kyber.sage` - Source implementation in SageMath
 - `kyber.py` - Auto-generated Python version
+- `kyber_sampling.py` - Pure-Python XOF + Parse (rejection sampling for matrix A)
+- `test_kyber.py` - pytest suite
 - `client.py` - Client implementation for key exchange
 - `server.py` - Server implementation for key exchange
 - `kyber_test.ipynb` - Test suite

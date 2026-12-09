@@ -3,6 +3,7 @@ from secrets import token_bytes
 from sage.modules.free_module_element import FreeModuleElement_generic_dense
 from sage.matrix.matrix_generic_dense import Matrix_generic_dense
 import os
+from kyber_sampling import xof as _xof, parse as _parse_coeffs
 
 class Kyber512():
     def __init__(self, **kwargs):
@@ -99,12 +100,9 @@ class Kyber512():
         shake = shake_256(m)
         return shake.digest(output_length)
 
-    def __XOF(self, rho, i, j, output_length):
-        i_bytes = int(i).to_bytes(1, 'little')
-        j_bytes = int(j).to_bytes(1, 'little')
-        input_data = rho + i_bytes + j_bytes
-        shake = shake_128(input_data)
-        return shake.digest(output_length)
+    def __XOF(self, rho, i, j):
+        # Unbounded SHAKE-128 stream; __parse squeezes as much as it needs.
+        return _xof(rho, i, j)
     
     def __PRF(self, seed, nonce, output_length):
         nonce_bytes = int(nonce).to_bytes(1, 'little')
@@ -182,25 +180,10 @@ class Kyber512():
                 ret += self.__NTT_product_element(F[i], G[i])
         return ret
 
-    def __parse(self, byte_stream):
-        i = 0
-        j = 0
-        a = [0] * self.n
-
-        while j < self.n and i+2 < len(byte_stream):
-            d1 = byte_stream[i] + 256 * (byte_stream[i + 1] % 16)
-            d2 = (byte_stream[i + 1] // 16) + 16 * byte_stream[i + 2]
-
-            if d1 < self.q:
-                a[j] = d1
-                j += 1
-
-            if d2 < self.q and j < self.n:
-                a[j] = d2
-                j += 1
-
-            i += 3
-
+    def __parse(self, xof_stream):
+        # Rejection sampling over a continuously extended XOF stream: always
+        # yields n coefficients in [0, q), never a zero-padded partial vector.
+        a = _parse_coeffs(xof_stream, self.n, self.q)
         return self.__NTT(sum(self.Rq(a[i] * self.x^i) for i in range(self.n)))
 
     def __compress_single(self, f, d):
@@ -245,7 +228,7 @@ class Kyber512():
         d = token_bytes(32)
         rho, sigma = self.__G(d)
         N = 0
-        A_hat = Matrix([[self.__parse(self.__XOF(rho, j, i, 64 * self.eta_1)) 
+        A_hat = Matrix([[self.__parse(self.__XOF(rho, j, i)) 
                     for j in range(self.k)] for i in range(self.k)])
 
         s = []
@@ -270,7 +253,7 @@ class Kyber512():
         t = pk[:-32]
         rho = pk[-32:]
         t_hat = self.__decode(t, 12)
-        A_hat = Matrix([[self.__parse(self.__XOF(rho, i, j, 64 * self.eta_1)) 
+        A_hat = Matrix([[self.__parse(self.__XOF(rho, i, j)) 
                     for j in range(self.k)] for i in range(self.k)])
 
         N = 0
